@@ -32,6 +32,12 @@ yarn-error.*
 
 # local env files
 .env*.local
+.env
+
+# Config files with secrets
+config/sendgrid_config.php
+pureflowBackend/config.php
+*.config.php
 
 # typescript
 *.tsbuildinfo
