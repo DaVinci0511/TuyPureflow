@@ -1,0 +1,433 @@
+================================================================================
+MAPE CALCULATION PROCESS DOCUMENTATION
+TuyPureflow Demand Forecasting System
+================================================================================
+
+OVERVIEW
+--------
+This document explains the complete process used to calculate Mean Absolute 
+Percentage Error (MAPE) for demand forecasting in the TuyPureflow system.
+
+
+TWO FORECASTING ALGORITHMS
+===========================
+
+ALGORITHM 1: SIMPLE MOVING AVERAGE (SMA)
+-----------------------------------------
+Model Name: Simple Moving Average (SMA)
+Alternative Names: Rolling Average, Moving Average Forecast
+Type: Statistical Time Series Forecasting
+
+Parameters:
+- Window Size: 7 days
+- Day-of-Week Adjustments: Yes
+
+Formula:
+Average = Sum of last 7 days sales / 7
+Forecast[t] = Average × DayOfWeekMultiplier[t]
+
+How It Works:
+1. Takes the average of the last 7 days of sales
+2. Applies day-of-week multipliers (weekends vs weekdays patterns)
+3. Uses that adjusted average as the forecast for future days
+
+Characteristics:
+- Simple and fast computation
+- Good for stable demand patterns
+- No trend detection capability
+- Less adaptive to changes
+
+
+ALGORITHM 2: ADVANCED EXPONENTIAL SMOOTHING (HOLT'S METHOD)
+------------------------------------------------------------
+Model Name: Holt's Linear Exponential Smoothing
+Alternative Names: Double Exponential Smoothing, Holt-Winters (without seasonality)
+Type: Time Series Forecasting with Trend
+
+Parameters:
+- α (alpha) = 0.3 - Smoothing parameter for level
+- β (beta) = 0.2 - Smoothing parameter for trend
+- Day-of-Week Adjustments: Yes
+
+Formulas:
+
+Level Component:
+Level[t] = α × Actual[t] + (1 - α) × (Level[t-1] + Trend[t-1])
+
+Trend Component:
+Trend[t] = β × (Level[t] - Level[t-1]) + (1 - β) × Trend[t-1]
+
+Forecast Formula:
+Forecast[t+h] = (Level[t] + h × Trend[t]) × DayOfWeekMultiplier
+
+Where:
+- h = number of periods ahead (1, 2, 3, ... 30 days)
+- Level = smoothed value at time t
+- Trend = trend component at time t
+
+How It Works:
+1. Smooths historical data using exponential weighting (alpha)
+2. Detects and projects trends using beta parameter
+3. Applies day-of-week multipliers for weekly patterns
+
+Characteristics:
+- Better at handling trends
+- More adaptive to changes in demand
+- Currently used for displayed MAPE (16.1%)
+- More sophisticated than Simple Moving Average
+
+
+MAPE CALCULATION PROCESS
+=========================
+
+What is MAPE?
+MAPE (Mean Absolute Percentage Error) measures the accuracy of forecasting 
+methods by comparing predicted values to actual values. Lower MAPE means 
+better forecast accuracy.
+
+Standard MAPE Formula:
+MAPE = (1/n) × Σ |(Actual - Forecast) / Actual| × 100
+
+Where:
+- n = number of validation data points
+- Actual = actual sales value
+- Forecast = predicted sales value
+
+
+STEP-BY-STEP PROCESS FLOW
+==========================
+
+PHASE 1: DATA PREPARATION
+--------------------------
+
+Step 1.1: Collect Historical Data
+- Retrieve all historical sales data from database
+- Only includes orders with status != 'Cancelled'
+- Excludes today's data (incomplete)
+- Groups by date: DATE(order_date)
+- Calculates daily totals: SUM(total_amount)
+
+Step 1.2: Determine Validation Period
+- If total historical days >= 70: Use fixed 14-day validation period
+- If total historical days < 70: Use 20% of total days (minimum 7 days)
+- This ensures consistency and stability
+
+Step 1.3: Split Data
+Total Historical Data = X days
+
+Split into:
+├── Training Data = (X - ValidationDays) days
+│   └── Used to train/learn the model
+└── Validation Data = ValidationDays (14 or 20%)
+    └── Used to test/validate the model
+
+Example:
+Total Days = 100 days
+Validation Days = 14 days (fixed for >= 70 days)
+Training Days = 100 - 14 = 86 days
+
+Training Data: Days 1-86
+Validation Data: Days 87-100
+
+
+PHASE 2: ALGORITHM TRAINING AND FORECASTING
+--------------------------------------------
+
+Step 2.1: Train Algorithm 1 - Simple Moving Average
+Input: Training Data (Days 1-86)
+Process:
+  1. Calculate average of last 7 days
+  2. Calculate day-of-week multipliers
+  3. Generate forecasts for validation period (Days 87-100)
+Output: SimpleForecastValidation array
+
+Step 2.2: Train Algorithm 2 - Holt's Exponential Smoothing
+Input: Training Data (Days 1-86)
+Process:
+  1. Initialize Level = sales[0]
+  2. Initialize Trend = (sales[1] - sales[0])
+  3. Apply exponential smoothing through all training data:
+     - Update Level using alpha (0.3)
+     - Update Trend using beta (0.2)
+  4. Calculate day-of-week multipliers
+  5. Generate forecasts for validation period (Days 87-100)
+     - Forecast = (Level + h × Trend) × DayOfWeekMultiplier
+Output: AdvancedForecastValidation array
+
+
+PHASE 3: MAPE CALCULATION (SEPARATE FOR EACH ALGORITHM)
+--------------------------------------------------------
+
+Step 3.1: Calculate MAPE for Simple Moving Average
+
+Input:
+  - Validation Data: [Actual Day 87, Actual Day 88, ..., Actual Day 100]
+  - Simple Forecast: [Forecast Day 87, Forecast Day 88, ..., Forecast Day 100]
+
+Process:
+  For each validation day i:
+    1. Check if Actual[i] > 0 (skip zero sales days)
+    2. Calculate Absolute Percentage Error:
+       Error[i] = |(Actual[i] - Forecast[i]) / Actual[i]|
+    3. Sum all errors
+    4. Calculate mean:
+       MAPE = (Sum of all errors / Number of valid days) × 100
+
+Output: mapeSimple = 18.5% (example)
+
+Step 3.2: Calculate MAPE for Advanced Exponential Smoothing
+
+Input:
+  - Validation Data: [Actual Day 87, Actual Day 88, ..., Actual Day 100]
+  - Advanced Forecast: [Forecast Day 87, Forecast Day 88, ..., Forecast Day 100]
+
+Process:
+  For each validation day i:
+    1. Check if Actual[i] > 0 (skip zero sales days)
+    2. Calculate Absolute Percentage Error:
+       Error[i] = |(Actual[i] - Forecast[i]) / Actual[i]|
+    3. Sum all errors
+    4. Calculate mean:
+       MAPE = (Sum of all errors / Number of valid days) × 100
+
+Output: mapeAdvanced = 16.1% (example)
+
+
+PHASE 4: RESULT SELECTION AND DISPLAY
+--------------------------------------
+
+Step 4.1: Choose Display Value
+The system displays only the Advanced Algorithm's MAPE:
+displayMapeValue = mapeAdvanced;  // 16.1%
+
+The Simple Algorithm's MAPE is calculated but not displayed:
+mapeSimple = 18.5%  // Available in backend, not shown in UI
+
+Step 4.2: Round to 2 Decimal Places
+Final Display: 16.10% (rounded from calculated value)
+
+
+VISUAL FLOW DIAGRAM
+====================
+
+           HISTORICAL DATA (100 days example)
+                              │
+                              ▼
+                    ┌─────────────────────┐
+                    │  Split Data         │
+                    └─────────────────────┘
+                              │
+          ┌───────────────────┴───────────────────┐
+          │                                       │
+          ▼                                       ▼
+  ┌──────────────┐                      ┌──────────────┐
+  │ Training Data│                      │Validation Data│
+  │  (86 days)   │                      │  (14 days)   │
+  │  Days 1-86   │                      │ Days 87-100  │
+  └──────────────┘                      └──────────────┘
+          │                                       │
+    ┌─────┴─────┐                         ┌──────┴──────┐
+    │           │                         │             │
+    ▼           ▼                         ▼             ▼
+┌────────┐ ┌──────────┐            ┌──────────┐ ┌──────────┐
+│Algorithm│ │Algorithm │            │  Actual  │ │  Actual  │
+│   1     │ │   2      │            │  Values  │ │  Values  │
+│  (SMA)  │ │ (Holt's) │            │          │ │          │
+└────────┘ └──────────┘            └──────────┘ └──────────┘
+    │           │                         │             │
+    └─────┬─────┘                         └──────┬──────┘
+          │                                       │
+          ▼                                       ▼
+    ┌──────────┐                          ┌──────────┐
+    │ Forecast │                          │ Forecast │
+    │   (SMA)  │                          │(Holt's)  │
+    └──────────┘                          └──────────┘
+          │                                       │
+          └───────────┬───────────────────────────┘
+                      │
+                      ▼
+            ┌──────────────────┐
+            │  MAPE Calculation│
+            │  (Compare Forecast│
+            │   vs Actual)     │
+            └──────────────────┘
+                      │
+          ┌───────────┴───────────┐
+          │                       │
+          ▼                       ▼
+    ┌─────────────┐       ┌─────────────┐
+    │ MAPE Simple │       │ MAPE Advanced│
+    │   18.5%     │       │    16.1%    │
+    │ (not shown) │       │  (DISPLAYED)│
+    └─────────────┘       └─────────────┘
+
+
+MATHEMATICAL FORMULAS SUMMARY
+==============================
+
+Algorithm 1: Simple Moving Average
+-----------------------------------
+Base Calculation:
+Average = (Sales[t-6] + Sales[t-5] + ... + Sales[t]) / 7
+
+Day-of-Week Adjustment:
+Multiplier[dow] = AverageSales[dow] / OverallAverage
+
+Final Forecast:
+Forecast[t+h] = Average × Multiplier[dayOfWeek[t+h]]
+
+
+Algorithm 2: Holt's Exponential Smoothing
+------------------------------------------
+Initialization:
+Level[0] = Sales[0]
+Trend[0] = Sales[1] - Sales[0]
+
+Iterative Smoothing (for each time period):
+Level[t] = α × Sales[t] + (1 - α) × (Level[t-1] + Trend[t-1])
+Trend[t] = β × (Level[t] - Level[t-1]) + (1 - β) × Trend[t-1]
+
+Forecast Generation:
+BaseForecast = Level[last] + h × Trend[last]
+FinalForecast[h] = BaseForecast × Multiplier[dayOfWeek[h]]
+
+Where:
+- α = 0.3 (level smoothing)
+- β = 0.2 (trend smoothing)
+- h = forecast horizon (1 to 30 days ahead)
+
+
+MAPE Formula
+------------
+For each validation point:
+AbsolutePercentageError[i] = |(Actual[i] - Forecast[i]) / Actual[i]|
+
+Final MAPE:
+MAPE = (Σ AbsolutePercentageError[i] / n) × 100
+
+Where:
+- n = number of validation points with Actual > 0
+- Only days with actual sales > 0 are included (avoids division by zero)
+
+
+EXAMPLE CALCULATION
+====================
+
+Scenario
+--------
+- Total Historical Days: 100
+- Validation Period: 14 days (last 14 days)
+- Training Period: 86 days (first 86 days)
+
+Sample Data
+-----------
+Validation Data (Actual Sales):
+Day 87: 10,000
+Day 88: 12,000
+Day 89: 11,500
+... (14 days total)
+Day 100: 13,000
+
+Algorithm 2 Forecasts:
+Day 87: 11,500 (forecast)
+Day 88: 11,800 (forecast)
+Day 89: 11,200 (forecast)
+... (14 days total)
+Day 100: 12,500 (forecast)
+
+MAPE Calculation for Algorithm 2
+---------------------------------
+Day 87:
+Error = |(10,000 - 11,500) / 10,000| = 0.15
+
+Day 88:
+Error = |(12,000 - 11,800) / 12,000| = 0.0167
+
+Day 89:
+Error = |(11,500 - 11,200) / 11,500| = 0.0261
+
+... (continue for all 14 days)
+
+Sum all errors:
+Sum = 0.15 + 0.0167 + 0.0261 + ... = 2.254
+
+Calculate Mean:
+MAPE = (2.254 / 14) × 100 = 16.1%
+
+
+KEY POINTS
+==========
+
+1. Two Separate Algorithms: Simple Moving Average and Holt's Exponential 
+   Smoothing run independently
+
+2. Same Training Data: Both algorithms train on the same historical data 
+   (first 86 days)
+
+3. Same Validation Data: Both algorithms are tested on the same validation 
+   period (last 14 days)
+
+4. Separate MAPE Calculation: Each algorithm gets its own MAPE value by 
+   comparing its forecasts to actual values
+
+5. Display Selection: Only the Advanced Algorithm's MAPE is displayed (16.1%)
+
+6. Standard MAPE Formula: Uses the standard mathematical formula with no 
+   modifications or "cheats"
+
+7. Day-of-Week Adjustments: Both algorithms account for weekly patterns 
+   (weekends vs weekdays)
+
+8. Fixed Validation Period: Uses last 14 days (or 20% if less than 70 total 
+   days) for consistency
+
+
+TECHNICAL SPECIFICATIONS
+=========================
+
+File Location: pureflowBackend/get_demand_prediction.php
+
+Key Variables:
+- mapeSimple - MAPE for Simple Moving Average algorithm
+- mapeAdvanced - MAPE for Holt's Exponential Smoothing algorithm
+- displayMapeValue - Final displayed MAPE value (uses Advanced)
+- validationData - Actual sales data for validation period
+- trainingData - Historical data used for training
+
+API Response:
+{
+  "success": true,
+  "mape_value": 16.1,
+  "mape": {
+    "simple": 18.5,
+    "advanced": 16.1,
+    "best_algorithm": "advanced",
+    "best_mape": 16.1
+  }
+}
+
+
+NOTES
+=====
+
+- Today's data is excluded from MAPE calculation (incomplete)
+- Only completed orders (status != 'Cancelled') are included
+- Zero sales days are excluded from MAPE calculation (division by zero 
+  prevention)
+- MAPE improves as more consistent historical data is added
+- The validation period is fixed (14 days) to ensure stability
+
+
+================================================================================
+Document Version: 1.0
+Last Updated: December 2, 2025
+System: TuyPureflow Demand Forecasting
+================================================================================
+
+
+
+
+
+
+
+
